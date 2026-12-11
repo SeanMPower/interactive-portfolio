@@ -107,7 +107,7 @@ anti-cheat — anyone can POST a time with curl or devtools.
 ```
 src/
   main.js              bootstraps renderer, physics, world, loop, HUD
-  Controls.js          keyboard + touch + mouse input
+  Controls.js          keyboard + touch input
   Camera.js            fixed-angle follow camera (Bruno-style), scroll/pinch zoom
   data/projects.js     ← your projects
   ui/Overlay.js        iframe / card overlay

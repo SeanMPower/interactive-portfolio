@@ -274,9 +274,6 @@ const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
 idle(() => mapView.prerender(overworldZone()));
 idle(() => mapView.prerender(reefZone()));
 controls.onMap = openMap;
-// the E / F prompt pills double as buttons for mouse players
-hud.prompt.addEventListener('click', () => controls.onAction?.());
-document.getElementById('prompt2').addEventListener('click', () => controls.onSecondary?.());
 controls.onDoubleTap = (dir) => { if (mode === 'jet' && !paused && jet.startRoll(dir)) balloons.noteRoll(elapsed); };
 // Balloon Burst controls (the balloons only exist once you start the game from the jet)
 document.getElementById('bb-start').addEventListener('click', () => { if (mode === 'jet') { balloons.start(); toast(`${balloons.total} balloons are up · pop them all!`, 3); } });
@@ -680,34 +677,6 @@ if (new URLSearchParams(location.search).has('debug')) {
 // ---------------------------------------------------------------- loop
 const FIXED = 1 / 60;
 let accumulator = 0;
-// Mouse steering: head for the spot on the ground under the cursor.
-// The cursor is cast onto a horizontal plane at the player's height, so the vehicle really does go
-// where you point (a flat screen-space angle would be skewed by the camera's tilt).
-const _mRay = new THREE.Raycaster(), _mNdc = new THREE.Vector2(), _mHit = new THREE.Vector3(), _mScr = new THREE.Vector3();
-const _mPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const MOUSE_DEAD = 34; // px around the player where the cursor does nothing
-function aimWithMouse() {
-  const m = controls.mouse;
-  if (!m?.steer) return;
-  const p = inSub() ? sub.position : inJet() ? jet.position : mode !== 'heli' ? pilot.position : heli.position;
-  const w = window.innerWidth, h = window.innerHeight;
-  _mScr.copy(p).project(camera);
-  const dx = m.x - (_mScr.x + 1) * 0.5 * w, dy = m.y - (1 - _mScr.y) * 0.5 * h;
-  const reach = Math.min(w, h) * 0.2; // full push once the cursor is this far from the player
-  const mag = THREE.MathUtils.clamp((Math.hypot(dx, dy) - MOUSE_DEAD) / (reach - MOUSE_DEAD), 0, 1);
-  if (mag <= 0) { controls.setMouseAxes(0, 0); return; }
-  let wx, wz;
-  _mNdc.set((m.x / w) * 2 - 1, -(m.y / h) * 2 + 1);
-  _mRay.setFromCamera(_mNdc, camera);
-  _mPlane.constant = -p.y;
-  if (_mRay.ray.intersectPlane(_mPlane, _mHit)) { wx = _mHit.x - p.x; wz = _mHit.z - p.z; }
-  else { wx = dx + dy; wz = -dx + dy; } // cursor above the horizon: fall back to the screen direction
-  const len = Math.hypot(wx, wz) || 1;
-  wx /= len; wz /= len;
-  // world direction -> the joystick's screen-relative axes (inverse of the mapping in stick.js)
-  controls.setMouseAxes((wx - wz) * Math.SQRT1_2 * mag, (-wx - wz) * Math.SQRT1_2 * mag);
-}
-
 let last = performance.now();
 let elapsed = 0;
 const _vel = new THREE.Vector3();
@@ -719,7 +688,6 @@ function frame(now) {
   elapsed += dt;
 
   if (!paused) {
-    aimWithMouse();
     accumulator += dt;
     let steps = 0;
     while (accumulator >= FIXED && steps < 4) {
