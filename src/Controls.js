@@ -1,5 +1,5 @@
 /**
- * Keyboard + touch input. `state` is read every frame by the truck.
+ * Keyboard + touch + mouse input. `state` is read every frame by the truck.
  * `enabled = false` releases all keys (used while the project overlay is open so
  * typing inside an embedded project doesn't drive the truck).
  */
@@ -36,6 +36,7 @@ export class Controls {
           if (this._lastTap.key === k && now - this._lastTap.at < 320) { this.onDoubleTap?.(k === 'left' ? -1 : 1); this._lastTap.key = null; }
           else this._lastTap = { key: k, at: now };
         }
+        if (k === 'forward' || k === 'backward' || k === 'left' || k === 'right') this.parkMouse?.(); // keyboard takes over steering
         this.state[k] = true; e.preventDefault();
       }
       if (e.code === 'KeyE' || e.code === 'Enter') this.onAction?.();
@@ -59,6 +60,7 @@ export class Controls {
       btn.addEventListener('pointerleave', up);
     });
     this.#joystick();
+    this.#mouse();
     document.getElementById('touch-action')?.addEventListener('click', () => this.onAction?.());
     document.getElementById('touch-secondary')?.addEventListener('click', () => this.onSecondary?.());
     document.getElementById('reset-btn')?.addEventListener('click', () => this.onReset?.());
@@ -67,6 +69,7 @@ export class Controls {
   releaseAll() {
     for (const k of Object.keys(this.state)) this.state[k] = typeof this.state[k] === 'number' ? 0 : false;
     this.resetStick?.();
+    this.resetMouse?.();
   }
 
   /** Circular thumb joystick (touch only): drag anywhere on the base; the knob follows, clamped to the ring. */
@@ -104,6 +107,59 @@ export class Controls {
     base.addEventListener('pointerup', end);
     base.addEventListener('pointercancel', end);
     base.addEventListener('lostpointercapture', end);
+  }
+
+  /**
+   * Mouse (desktop): the vehicle heads for the cursor — the further the cursor is from the vehicle, the harder
+   * it pushes; park the cursor on the vehicle to hold still. Left button climbs / jumps, right button descends.
+   * Steering reuses the joystick's analog axes: main.js reads `mouse` each frame, works out where the cursor
+   * sits on the ground relative to the player, and writes the result back with `setMouseAxes`.
+   * Pressing a movement key hands steering back to the keyboard until the mouse is moved again.
+   */
+  #mouse() {
+    const canvas = document.getElementById('scene');
+    if (!canvas) return;
+    const WAKE = 40; // px the mouse has to travel to take steering back after the keyboard took over
+    const m = this.mouse = { steer: false, x: 0, y: 0 };
+    let lift = 0, parked = null;
+    const setLift = (v) => {
+      if (v === lift) return;
+      if (lift) this.state[lift > 0 ? 'up' : 'down'] = false;
+      if (v) this.state[v > 0 ? 'up' : 'down'] = true;
+      lift = v;
+    };
+    const setSteer = (v) => {
+      if (m.steer && !v) this.state.axisX = this.state.axisY = 0;
+      m.steer = v;
+    };
+    // one handler for down / move / up: `buttons` is the full picture (both held = cancel out)
+    const sync = (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const on = this.enabled;
+      m.x = e.clientX; m.y = e.clientY;
+      if (parked && Math.hypot(m.x - parked.x, m.y - parked.y) > WAKE) parked = null;
+      setSteer(on && !parked);
+      setLift(on ? ((e.buttons & 1) ? 1 : 0) - ((e.buttons & 2) ? 1 : 0) : 0);
+    };
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId); // keep climbing / steering if the cursor slides over the HUD
+      sync(e);
+    });
+    canvas.addEventListener('pointermove', sync);
+    canvas.addEventListener('pointerup', sync);
+    canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') setSteer(false); }); // over a HUD button, or off the window
+    canvas.addEventListener('pointercancel', () => this.resetMouse());
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.resetMouse = () => { setSteer(false); setLift(0); };
+    this.parkMouse = () => { parked = { x: m.x, y: m.y }; setSteer(false); };
+  }
+
+  /** Analog steering from the mouse (same axes as the joystick); ignored unless the mouse is steering. */
+  setMouseAxes(x, y) {
+    if (!this.mouse?.steer || !this.enabled) return;
+    this.state.axisX = x; this.state.axisY = y;
   }
 
   setEnabled(v) {
